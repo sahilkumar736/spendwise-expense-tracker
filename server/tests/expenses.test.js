@@ -109,16 +109,30 @@ describe('Expenses API', () => {
     assert.equal(res.status, 400);
   });
 
-  it("does not let one user read, edit or delete another user's expense", async () => {
+  it("does not let one user read another user's expense", async () => {
     const created = await auth(request(app).post('/api/expenses')).send(sample());
     const { token: other } = await registerUser({ email: 'other@example.com' });
     const asOther = (req) => req.set('Authorization', `Bearer ${other}`);
     const id = created.body._id;
 
     assert.equal((await asOther(request(app).get(`/api/expenses/${id}`))).status, 404);
+    assert.equal((await asOther(request(app).get('/api/expenses'))).body.total, 0);
+  });
+
+  it("does not let one user update or delete another user's expense", async () => {
+    const created = await auth(request(app).post('/api/expenses')).send(sample());
+    const { token: other } = await registerUser({ email: 'other@example.com' });
+    const asOther = (req) => req.set('Authorization', `Bearer ${other}`);
+    const id = created.body._id;
+
     assert.equal((await asOther(request(app).patch(`/api/expenses/${id}`)).send({ amount: 1 })).status, 404);
     assert.equal((await asOther(request(app).delete(`/api/expenses/${id}`))).status, 404);
-    assert.equal((await asOther(request(app).get('/api/expenses'))).body.total, 0);
+
+    const stored = await Expense.findById(id);
+    assert.ok(stored);
+    assert.equal(stored.title, 'Groceries');
+    assert.equal(stored.amount, 42.5);
+    assert.equal(stored.category, 'Food');
   });
 
   it('summarises totals by category for a month', async () => {
