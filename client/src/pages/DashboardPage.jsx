@@ -1,26 +1,17 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../api/client.js';
 import ExpenseForm from '../components/ExpenseForm.jsx';
 import ExpenseList from '../components/ExpenseList.jsx';
 import SummaryPanel from '../components/SummaryPanel.jsx';
+import { useExpenses } from '../hooks/useExpenses.js';
 import { currentMonth } from '../utils/format.js';
 
-const PAGE_SIZE = 10;
-
 export default function DashboardPage() {
-  const [categories, setCategories] = useState([]);
   const [filters, setFilters] = useState({ month: currentMonth(), category: '', q: '' });
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
-  const [list, setList] = useState(null);
-  const [summary, setSummary] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
   const [editing, setEditing] = useState(null);
-
-  useEffect(() => {
-    api.categories().then(setCategories).catch((e) => setError(e.message));
-  }, []);
+  const { categories, list, summary, loading, error, setError, load } = useExpenses(filters, page);
 
   // Debounce the search box so we don't hit the API on every keystroke.
   useEffect(() => {
@@ -30,27 +21,6 @@ export default function DashboardPage() {
     }, 300);
     return () => clearTimeout(t);
   }, [search]);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const [l, s] = await Promise.all([
-        api.listExpenses({ ...filters, page, limit: PAGE_SIZE }),
-        api.summary(filters.month),
-      ]);
-      setList(l);
-      setSummary(s);
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setLoading(false);
-    }
-  }, [filters, page]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
 
   const setFilter = (name) => (e) => {
     const { value } = e.target;

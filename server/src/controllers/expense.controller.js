@@ -5,7 +5,13 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 /** "2026-03" -> { $gte: 2026-03-01T00:00Z, $lt: 2026-04-01T00:00Z } */
 export const monthRange = (month) => {
   const [y, m] = month.split('-').map(Number);
-  return { $gte: new Date(Date.UTC(y, m - 1, 1)), $lt: new Date(Date.UTC(y, m, 1)) };
+  const start = new Date(0);
+  start.setUTCHours(0, 0, 0, 0);
+  start.setUTCFullYear(y, m - 1, 1);
+  const end = new Date(0);
+  end.setUTCHours(0, 0, 0, 0);
+  end.setUTCFullYear(y, m, 1);
+  return { $gte: start, $lt: end };
 };
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -26,7 +32,7 @@ export const listExpenses = asyncHandler(async (req, res) => {
 
   const [items, total] = await Promise.all([
     Expense.find(filter)
-      .sort({ date: -1, createdAt: -1 })
+      .sort({ date: -1, createdAt: -1, _id: -1 })
       .skip((page - 1) * limit)
       .limit(limit),
     Expense.countDocuments(filter),
@@ -66,7 +72,7 @@ export const getSummary = asyncHandler(async (req, res) => {
   const rows = await Expense.aggregate([
     { $match: match },
     { $group: { _id: '$category', total: { $sum: '$amount' }, count: { $sum: 1 } } },
-    { $sort: { total: -1 } },
+    { $sort: { total: -1, _id: 1 } },
   ]);
 
   const byCategory = rows.map((r) => ({

@@ -4,6 +4,28 @@ import { CATEGORIES } from '../models/Expense.js';
 
 const monthRegex = /^\d{4}-(0[1-9]|1[0-2])$/;
 
+const roundToCents = (amount) => {
+  const [coefficient, exponent = '0'] = amount.toString().split('e');
+  const [whole, fraction = ''] = coefficient.split('.');
+  const decimalPlaces = fraction.length - Number(exponent);
+  const centShift = 2 - decimalPlaces;
+  const digits = BigInt(`${whole}${fraction}`);
+
+  if (centShift >= 0) return Number(digits * 10n ** BigInt(centShift)) / 100;
+
+  const divisor = 10n ** BigInt(-centShift);
+  const cents = digits / divisor + (digits % divisor * 2n >= divisor ? 1n : 0n);
+  return Number(cents) / 100;
+};
+
+const isValidDate = (value) => {
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(0);
+  date.setUTCHours(0, 0, 0, 0);
+  date.setUTCFullYear(year, month - 1, day);
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+};
+
 export const registerSchema = z.object({
   name: z.string().trim().min(2, 'Name must be at least 2 characters').max(60),
   email: z.string().trim().toLowerCase().email('Enter a valid email address'),
@@ -17,15 +39,23 @@ export const loginSchema = z.object({
 
 const expenseFields = {
   title: z.string().trim().min(1, 'Title is required').max(100),
-  amount: z.coerce
-    .number({ message: 'Amount must be a number' })
-    .positive('Amount must be greater than 0')
-    .max(10_000_000, 'Amount is too large')
-    .transform((n) => Math.round(n * 100) / 100),
+  amount: z.union([
+    z.number(),
+    z.string().trim().regex(/^-?(?:\d+\.?\d*|\.\d+)$/, 'Amount must be a number'),
+  ])
+    .transform(Number)
+    .pipe(
+      z.number({ message: 'Amount must be a number' })
+        .positive('Amount must be greater than 0')
+        .max(10_000_000, 'Amount is too large')
+        .transform(roundToCents)
+    ),
   category: z.enum(CATEGORIES, { message: `Category must be one of: ${CATEGORIES.join(', ')}` }),
-  date: z.coerce
-    .date({ message: 'Enter a valid date' })
-    .refine((d) => d <= new Date(Date.now() + 24 * 60 * 60 * 1000), 'Date cannot be in the future'),
+  date: z.string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a valid date')
+    .refine(isValidDate, 'Enter a valid date')
+    .refine((value) => value <= new Date().toISOString().slice(0, 10), 'Date cannot be in the future')
+    .transform((value) => new Date(`${value}T00:00:00.000Z`)),
   note: z.string().trim().max(500).optional().default(''),
 };
 

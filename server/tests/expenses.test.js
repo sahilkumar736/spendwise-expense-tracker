@@ -51,6 +51,69 @@ describe('Expenses API', () => {
     assert.equal(await Expense.countDocuments(), 0);
   });
 
+  it('rejects invalid PATCH categories without changing the stored expense', async () => {
+    const created = await auth(request(app).post('/api/expenses')).send(sample());
+    const res = await auth(request(app).patch(`/api/expenses/${created.body._id}`))
+      .send({ title: 'Changed title', category: 'Gambling' });
+
+    assert.equal(res.status, 400);
+    const stored = await Expense.findById(created.body._id);
+    assert.equal(stored.title, 'Groceries');
+    assert.equal(stored.category, 'Food');
+    assert.equal(stored.amount, 42.5);
+  });
+
+  it('rejects non-scalar amounts, non-date values and future calendar dates', async () => {
+    const tomorrow = new Date();
+    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+    const invalidSamples = [
+      sample({ amount: true }),
+      sample({ amount: [42.5] }),
+      sample({ amount: '0x10' }),
+      sample({ date: null }),
+      sample({ date: true }),
+      sample({ date: tomorrow.toISOString().slice(0, 10) }),
+    ];
+
+    for (const body of invalidSamples) {
+      const res = await auth(request(app).post('/api/expenses')).send(body);
+      assert.equal(res.status, 400);
+    }
+    assert.equal(await Expense.countDocuments(), 0);
+  });
+
+  it('rounds decimal-string amounts to cents without floating-point errors', async () => {
+    const res = await auth(request(app).post('/api/expenses')).send(sample({ amount: '1.005' }));
+    assert.equal(res.status, 201);
+    assert.equal(res.body.amount, 1.01);
+  });
+
+  it('filters months correctly for years below 0100', async () => {
+    const created = await auth(request(app).post('/api/expenses')).send(sample({ date: '0099-03-15' }));
+    assert.equal(created.status, 201);
+
+    const res = await auth(request(app).get('/api/expenses?month=0099-03'));
+    assert.equal(res.status, 200);
+    assert.equal(res.body.total, 1);
+    assert.equal(res.body.items[0]._id, created.body._id);
+  });
+
+  it('uses stable expense ordering when dates and creation times tie', async () => {
+    const created = await Promise.all([
+      auth(request(app).post('/api/expenses')).send(sample({ title: 'First' })),
+      auth(request(app).post('/api/expenses')).send(sample({ title: 'Second' })),
+      auth(request(app).post('/api/expenses')).send(sample({ title: 'Third' })),
+    ]);
+    assert.ok(created.every((res) => res.status === 201));
+    await Expense.updateMany({}, { $set: { createdAt: new Date('2026-03-10T00:00:00.000Z') } }, { timestamps: false });
+
+    const res = await auth(request(app).get('/api/expenses?month=2026-03'));
+    assert.deepEqual(
+      res.body.items.map((expense) => expense._id),
+      created.map((expense) => expense.body._id).sort().reverse()
+    );
+  });
+
   it('lists with month, category and search filters plus pagination', async () => {
     await Promise.all([
       auth(request(app).post('/api/expenses')).send(sample({ title: 'Lunch', date: '2026-03-01' })),
@@ -151,5 +214,15 @@ describe('Expenses API', () => {
       { category: 'Food', total: 30.3, count: 2 },
       { category: 'Transport', total: 5, count: 1 },
     ]);
+  });
+
+  it('orders summary categories consistently when totals tie', async () => {
+    await Promise.all([
+      auth(request(app).post('/api/expenses')).send(sample({ amount: 5, category: 'Transport' })),
+      auth(request(app).post('/api/expenses')).send(sample({ amount: 5, category: 'Food' })),
+    ]);
+
+    const res = await auth(request(app).get('/api/expenses/summary?month=2026-03'));
+    assert.deepEqual(res.body.byCategory.map((row) => row.category), ['Food', 'Transport']);
   });
 });
