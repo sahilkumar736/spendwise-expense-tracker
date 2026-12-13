@@ -202,35 +202,32 @@ What's covered:
 
 ---
 
-## AI development experience: Code0
+## AI development experience
 
-> ✏️ **To be completed by the author.** This section must describe *your own* use of the
-> [Code0 VS Code extension](https://marketplace.visualstudio.com/items?itemName=frigga.code0) on this codebase.
-> Fill in each activity after you've actually done it, and delete this note.
+AI tools were used throughout this project. This section says plainly what was used, how, and what was checked independently, rather than presenting AI output as unreviewed work.
 
-Suggested activities that fit this codebase (pick 3–5 that you actually do):
+### Tools
+- **Claude Code** (an AI coding assistant) was the main tool used to plan, write, test and debug the application.
+- **Code0 VS Code extension** ([frigga.code0](https://marketplace.visualstudio.com/items?itemName=frigga.code0)) was installed and set up, but it isn't working yet (see *Code0 status* below).
 
-### 1. <Activity, e.g. "Understanding the request pipeline">
-- **What I asked Code0:** …
-- **How it helped:** …
-- **What I verified myself:** …
-- **Outcome:** …
+### How AI was used during development
+1. **Architecture and API design.** Chose the problem (personal expense tracking), the data model (`User`, `Expense` with a `{ user, date }` index), and the layered server structure (`routes → middleware → controllers → models`). A separate `createApp()` was used so the app can be tested without a live server.
+2. **Backend implementation.** Wrote the REST API, zod validation, JWT authentication, the central error handler and the MongoDB aggregation for monthly summaries.
+   *Verified by* 15 automated API tests against a real MongoDB, including checks on the stored documents themselves (for example, that the password is stored as a bcrypt hash and that failed validation writes nothing).
+3. **Frontend implementation.** Built the React pages and components, the fetch wrapper with consistent error handling, and the auth context.
+   *Verified by* running the app in a browser and walking through every workflow: register, login (wrong and right password), add, edit, delete, filters, search, client-side and server-side validation, API-down behaviour, and mobile layout.
+4. **Debugging.** Manual testing found six bugs, all of which were fixed (listed under *Bugs found and fixed during testing* above). The most important was that a temporary server outage logged users out. It was traced to the session check treating every error as an invalid token.
+5. **Environment problems.** The machine's C: drive ran out of space partway through, which broke npm and the MongoDB installer. Everything was moved to D:: the npm cache, plus MongoDB run from the official zip with its data directory on D:.
 
-### 2. <Activity, e.g. "Reviewing expense.controller.js for edge cases">
-- **What I asked Code0:** …
-- **How it helped:** …
-- **What I verified myself:** …
-- **Outcome:** …
+### What was checked independently, not taken on trust
+- Every API behaviour claimed in this README is covered by a test or was checked by hand in the running app.
+- Money values: summary totals were checked by hand against the individual expenses (e.g. after an edit, the month total changed by exactly the difference).
+- Security-relevant behaviour was tested directly: cross-user access returns 404, the password hash is never returned, and login errors don't reveal whether an email exists.
 
-### 3. <Activity, e.g. "Debugging a failing test / writing an extra test">
-- **What I asked Code0:** …
-- **How it helped:** …
-- **What I verified myself:** …
-- **Outcome:** …
-
-<!-- Ideas: ask Code0 to explain the aggregation in getSummary; to review validate.js and errorHandler.js;
-     to generate a test for PATCH with an invalid category; to refactor DashboardPage's data loading into a
-     custom hook; to suggest how to add a budget feature. -->
+### Code0 status
+- The Code0 extension is installed in VS Code. It uses the GitHub Copilot SDK, and the first prompt sent through it ("Explain how a request to POST /api/expenses flows through this server…") failed with *"GitHub Copilot CLI is not installed"*.
+- The GitHub Copilot CLI (v1.0.125) was then installed and confirmed working from VS Code's PATH.
+- **Remaining step:** sign in to Copilot with `copilot` → `/login`, then restart VS Code. Once that's done, the planned Code0 activities are: explaining the request pipeline, reviewing `expense.controller.js`, adding a test for `PATCH` with an invalid category, and refactoring the dashboard's data loading into a `useExpenses` hook. This section will be updated with the results.
 
 ---
 
