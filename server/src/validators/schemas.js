@@ -54,7 +54,8 @@ const expenseFields = {
   date: z.string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a valid date')
     .refine(isValidDate, 'Enter a valid date')
-    .refine((value) => value <= new Date().toISOString().slice(0, 10), 'Date cannot be in the future')
+    // Compare against the latest calendar date anywhere on Earth (UTC+14) so users ahead of UTC can log "today".
+    .refine((value) => value <= new Date(Date.now() + 14 * 60 * 60 * 1000).toISOString().slice(0, 10), 'Date cannot be in the future')
     .transform((value) => new Date(`${value}T00:00:00.000Z`)),
   note: z.string().trim().max(500).optional().default(''),
 };

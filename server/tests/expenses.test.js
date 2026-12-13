@@ -65,7 +65,7 @@ describe('Expenses API', () => {
 
   it('rejects non-scalar amounts, non-date values and future calendar dates', async () => {
     const tomorrow = new Date();
-    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+    tomorrow.setUTCDate(tomorrow.getUTCDate() + 2); // beyond the UTC+14 allowance
     const invalidSamples = [
       sample({ amount: true }),
       sample({ amount: [42.5] }),
@@ -80,6 +80,12 @@ describe('Expenses API', () => {
       assert.equal(res.status, 400);
     }
     assert.equal(await Expense.countDocuments(), 0);
+  });
+
+  it("accepts today's date for users ahead of UTC", async () => {
+    const latestToday = new Date(Date.now() + 14 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const res = await auth(request(app).post('/api/expenses')).send(sample({ date: latestToday }));
+    assert.equal(res.status, 201);
   });
 
   it('rounds decimal-string amounts to cents without floating-point errors', async () => {

@@ -176,11 +176,11 @@ cd server
 npm test
 ```
 
-There are 16 API tests (node:test + supertest). Each test file starts its own in-memory MongoDB (`mongodb-memory-server`), and the database is wiped between tests, so the tests never touch your real data. The first run downloads a MongoDB binary. To use one you already have, set `MONGOMS_SYSTEM_BINARY=/path/to/mongod`, or set `TEST_MONGO_URI` to run against an existing server.
+There are 23 API tests (node:test + supertest). Each test file starts its own in-memory MongoDB (`mongodb-memory-server`), and the database is wiped between tests, so the tests never touch your real data. The first run downloads a MongoDB binary. To use one you already have, set `MONGOMS_SYSTEM_BINARY=/path/to/mongod`, or set `TEST_MONGO_URI` to run against an existing server.
 
 What's covered:
 - **Auth**: registration, password hashing (the hash is checked in the DB), password never returned, field-level validation errors, case-insensitive duplicate email (409), login success/failure, protected route with no/garbage/valid token, malformed JSON (400), unknown route (404).
-- **Expenses**: auth required; create + the stored document checked in MongoDB; amount coerced from a string and rounded; validation of every field (including future dates) with nothing written on failure; month/category/search filters; date-boundary correctness (31 Mar vs 1 Apr); newest-first ordering; pagination; regex characters in search treated literally; update, empty update (400), delete, double delete (404); malformed id (400); **one user cannot read, edit, delete or list another user's expenses** (and the stored expense is checked to be unchanged after a rejected edit or delete); summary totals per category and month.
+- **Expenses**: auth required; create + the stored document checked in MongoDB; amount accepted as a number or numeric string and rounded to cents exactly (`1.005` → `1.01`); booleans, arrays and hex strings rejected; validation of every field (including future dates) with nothing written on failure; month/category/search filters; date-boundary correctness (31 Mar vs 1 Apr); newest-first ordering with a stable tie-breaker; summary order stable when totals tie; "today" accepted for users ahead of UTC; pagination; regex characters in search treated literally; update, empty update (400), delete, double delete (404); malformed id (400); **one user cannot read, edit, delete or list another user's expenses** (and the stored expense is checked to be unchanged after a rejected edit or delete); summary totals per category and month.
 
 **Manual end-to-end checks** (in the browser, against a real MongoDB): register, login with a wrong then a right password, add, edit, delete, category filter, search, client-side and server-side validation messages, API-down behaviour, and the mobile layout.
 
@@ -198,7 +198,6 @@ What's covered:
 - **No password reset, email verification or rate limiting** on login.
 - **No budgets, recurring expenses, CSV export or charts beyond the bar breakdown.**
 - **Month boundaries use UTC.** Dates are entered as plain calendar dates, so this is consistent, but "this month" switches over at UTC midnight rather than local midnight.
-- **Validation edge cases from the Code0 review are not handled:** non-scalar values in JSON bodies, sorting with no tie-breaker for expenses on the same date, and years below 0100.
 - **Frontend tests are manual only.** There are no automated React component tests. Two `oxlint` warnings remain (`set-state-in-effect`) on the data-loading effects, where setting a loading flag before a fetch is intentional.
 
 ---
@@ -209,12 +208,12 @@ AI tools were used throughout this project. This section says plainly what was u
 
 ### Tools
 - **Claude Code** (an AI coding assistant) was the main tool used to plan, write, test and debug the application.
-- **Code0 VS Code extension** ([frigga.code0](https://marketplace.visualstudio.com/items?itemName=frigga.code0)), running on the GitHub Copilot CLI, was used for code explanation, code review and adding a test (see *Code0 activities* below).
+- **Code0 VS Code extension** ([frigga.code0](https://marketplace.visualstudio.com/items?itemName=frigga.code0)), running on the GitHub Copilot CLI, was used for code explanation, code review with fixes, adding tests and a refactor (see *Code0 activities* below).
 
 ### How AI was used during development
 1. **Architecture and API design.** Chose the problem (personal expense tracking), the data model (`User`, `Expense` with a `{ user, date }` index), and the layered server structure (`routes → middleware → controllers → models`). A separate `createApp()` was used so the app can be tested without a live server.
 2. **Backend implementation.** Wrote the REST API, zod validation, JWT authentication, the central error handler and the MongoDB aggregation for monthly summaries.
-   *Verified by* 16 automated API tests against a real MongoDB, including checks on the stored documents themselves (for example, that the password is stored as a bcrypt hash and that failed validation writes nothing).
+   *Verified by* 23 automated API tests against a real MongoDB, including checks on the stored documents themselves (for example, that the password is stored as a bcrypt hash and that failed validation writes nothing).
 3. **Frontend implementation.** Built the React pages and components, the fetch wrapper with consistent error handling, and the auth context.
    *Verified by* running the app in a browser and walking through every workflow: register, login (wrong and right password), add, edit, delete, filters, search, client-side and server-side validation, API-down behaviour, and mobile layout.
 4. **Debugging.** Manual testing found six bugs, all of which were fixed (listed under *Bugs found and fixed during testing* above). The most important was that a temporary server outage logged users out. It was traced to the session check treating every error as an invalid token.
@@ -229,13 +228,16 @@ AI tools were used throughout this project. This section says plainly what was u
 After the GitHub Copilot CLI was installed and signed in, Code0 ran in VS Code in its "asks first" mode: it writes a plan, and nothing changes until the plan is approved. (The first attempt had failed with *"GitHub Copilot CLI is not installed"*, which is what led to installing the CLI.)
 
 1. **Explaining the codebase.** Asked Code0 to walk through how a `POST /api/expenses` request moves through the server (route → `requireAuth` → zod validation → controller → Mongoose). This was used to check that the layering described under *Architecture* matches the code.
-2. **Code review of the expense controller and validators.** Code0 reviewed `expense.controller.js` and `schemas.js`. It flagged edge cases: non-scalar `amount`/`date` values (e.g. arrays) that JavaScript would coerce, the future-date check vs. its error message, floating-point rounding of money, month ranges for years below 0100, and sort order with no tie-breaker when two expenses share a date.
-   *Outcome:* the findings were reviewed but **not applied**. They are low-risk for this app (the client always sends scalar values and real dates), and changing validation late would need new tests. They are listed under *Known limitations* instead.
+2. **Code review of the expense controller and validators.** Code0 reviewed `expense.controller.js` and `schemas.js` and found real edge cases: `z.coerce` turned `true` into amount `1` and accepted arrays/hex strings; money was rounded with floating-point maths (`1.005` became `1.00`); month ranges broke for years below 0100 (`Date.UTC` maps 0–99 to 1900–1999); and paging had no tie-breaker when two expenses shared a date and creation time.
+   *Outcome:* Code0 fixed all of these in the validators and controller and added regression tests for each, including a test that a `PATCH` with an invalid category returns 400 and leaves the stored expense unchanged.
+   *What I caught in review:* Code0's new future-date check compared against **today in UTC**, so a user in India adding an expense between 00:00 and 05:30 local time would have been told today's date is "in the future". The original code allowed for this, so the check was changed to use the latest calendar date anywhere (UTC+14), and a test for this case was added.
 3. **Adding a security test.** Asked Code0 to add a test that one user cannot update or delete another user's expense. Code0 split the existing combined cross-user test into two: one for read/list and one for update/delete. The new test also re-reads the expense from MongoDB to prove it is **unchanged** after both rejected requests, not just that the API returned 404.
-   *Verified by* reading the diff and running the full suite: **16/16 tests pass**. The plan note Code0 leaves in the repo is in `.code0/tasks/`.
-4. **Refactor proposal (dashboard data hook).** Code0 drafted a plan to move the dashboard's data loading into a `client/src/hooks/useExpenses.js` hook, preserving behaviour. The plan was **not executed**, so the dashboard code is unchanged; it is a candidate future cleanup.
+4. **Refactor: dashboard data hook.** Code0 moved the dashboard's category, list, summary, loading and error state into a new `client/src/hooks/useExpenses.js` hook, so `DashboardPage.jsx` only handles filters, the form and user actions.
+   *Verified by* lint and a production build, then in the browser: the dashboard loads, adding an expense dated today raised the month total by exactly the amount, and deleting it brought the total back.
 
-**Takeaways:** Code0 was most useful for review and focused tests: it found real edge cases and strengthened the cross-user test so it checks the database as well as the status code. Each change was checked by reading the diff and running the tests before it was committed.
+Code0 worked on its own branches (`code0/...`). Each one was reviewed as a diff and merged into `main` only after the full test suite passed (**23/23**). Code0's plan notes are kept in `.code0/tasks/`.
+
+**Takeaways:** Code0 was most useful for review: it found input-coercion and rounding bugs I had missed, and it wrote good regression tests. It still needed checking. Its date fix brought in a timezone bug that only showed up when the change was read with real users in mind. Every Code0 change was read as a diff and checked with tests (and in the browser, for the UI) before it was merged.
 
 ---
 
